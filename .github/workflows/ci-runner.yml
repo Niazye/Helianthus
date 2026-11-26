@@ -2,23 +2,13 @@ name: CI
 
 on:
   push:
-    branches:
-      - master
-      - main
+    branches: [master, main]
   pull_request:
-    branches:
-      - master
-      - main
+    branches: [master, main]
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   build:
@@ -26,49 +16,65 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
-
-      - name: Use Node.js 20.x
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: '20.x'
-
-      - name: Install Dependencies
+      - name: Install dependencies
         run: |
           npm install -g yarn
           yarn --frozen-lockfile --non-interactive
-
       - name: Lint
-        run: |
-          yarn lint
+        run: yarn lint
         env:
           CI: true
-
       - name: Build
         run: yarn build
-
-      - name: Checkout data into dist/course-plus-data
-        uses: actions/checkout@v4
+      - name: Save site build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
         with:
-          repository: ${{ github.repository }}
+          name: site-build
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-build
+          path: build
+      - uses: actions/checkout@v4
+        with:
           ref: data
-          path: dist/course-plus-data
-          fetch-depth: 0
-          persist-credentials: true
-
-      - name: git config
+          path: data-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+      - name: Assemble site with published course data
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Commit gh-pages
+          rm -rf build/course-plus-data
+          mkdir -p build/course-plus-data/LessonData
+          cp data-source/LessonData/Parsed_*.json build/course-plus-data/LessonData/
+          cp data-source/{lessonData_index,college_id,lesson_conversion}.json build/course-plus-data/
+          printf '%s\n' plus.myecnu.org > build/CNAME
+          rsync -a --delete --exclude='/.git' build/ site/
+      - name: Update gh-pages
+        working-directory: site
         run: |
-          cd dist
-          rm -rf course-plus-data/.git course-plus-data/.github
-          rm course-plus-data/fetcher.py course-plus-data/parser.py
-          touch CNAME
-          echo "plus.myecnu.org" >> CNAME
-          git init
-          git add .
-          git commit -m "⏱️ $(date +"%Y年%m月%d日-%H时%M分") GitHub Actions定时更新"
-          git push --force https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git HEAD:gh-pages
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Update published site'
+          git push origin HEAD:gh-pages
