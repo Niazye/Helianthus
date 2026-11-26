@@ -1,0 +1,107 @@
+name: Sync course data (weekly)
+
+on:
+  schedule:
+    # 北京时间每周日 00:13（UTC 周六 16:13，避开整点拥堵）
+    - cron: '13 16 * * 6'
+  workflow_dispatch:
+    inputs:
+      semester:
+        description: 学期标识（留空默认取索引中最新学期；支持逗号分隔多个），如 2026-2027_Spring
+        type: string
+        required: false
+      first_day:
+        description: 新学期第一教学周周一（YYYY-MM-DD，已有学期留空自动沿用索引）
+        type: string
+        required: false
+      grade:
+        description: 培养层次（all 同时同步本科、研究生、辅修/微专业）
+        type: choice
+        options: [all, under, post, minor]
+        default: all
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: course-data-sync
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data-repo
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Fetch and parse course data
+        working-directory: data-repo
+        env:
+          ECNU_USERNAME: ${{ secrets.ECNU_USERNAME }}
+          ECNU_PASSWORD: ${{ secrets.ECNU_PASSWORD }}
+          INPUT_SEMESTER: ${{ inputs.semester }}
+          INPUT_FIRST_DAY: ${{ inputs.first_day }}
+          INPUT_GRADE: ${{ inputs.grade }}
+          VAR_SEMESTERS: ${{ vars.SYNC_SEMESTERS }}
+        run: |
+          args=(sync --grade "${INPUT_GRADE:-all}" --skip-empty)
+          [ -n "$INPUT_FIRST_DAY" ] && [ -z "$INPUT_SEMESTER" ] && { echo "首次登记校历时请同时填写 semester 和 first_day" >&2; exit 1; }
+          semester="${INPUT_SEMESTER:-$VAR_SEMESTERS}"
+          [ -n "$semester" ] && args+=(--semester "$semester")
+          [ -n "$INPUT_FIRST_DAY" ] && args+=(--first-day "$INPUT_FIRST_DAY")
+          node scraper/src/cli.ts "${args[@]}"
+
+      - name: Commit and push data branch
+        working-directory: data-repo
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A -- ':(glob)LessonData/Parsed_*.json' lessonData_index.json
+          if git diff --cached --quiet; then
+            echo 'data 分支无新变更'
+            exit 0
+          fi
+          git commit -m "chore(data): 自动同步课程数据 ($(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M'))"
+          git push origin HEAD:data
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: sync
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+
+      - uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data-source
+          persist-credentials: false
+
+      - name: Sync whitelisted course data to gh-pages
+        run: bash data-source/.github/scripts/copy-published-data.sh data-source site/course-plus-data
+
+      - name: Update gh-pages if changed
+        working-directory: site
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A -- course-plus-data
+          if git diff --cached --quiet; then
+            echo 'gh-pages 数据已是最新，无需推送'
+            exit 0
+          fi
+          git commit -m 'Update published course data'
+          git push origin HEAD:gh-pages

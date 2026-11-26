@@ -1,0 +1,15 @@
+name: Sync course data (daily during enrollment)
+
+on:
+  schedule:
+    # 北京时间周一至周六 00:13（UTC 周日至周五 16:13）；周日由 Sync course data (weekly) 负责
+    # 非选课期在 GitHub Actions 页面点击 Disable workflow 关闭，选课期点击 Enable workflow 开启
+    - cron: '13 16 * * 0-5'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    uses: ./.github/workflows/sync-course-data.yml
+    secrets: inherit

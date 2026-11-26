@@ -63,10 +63,7 @@ jobs:
           path: site
       - name: Assemble site with published course data
         run: |
-          rm -rf build/course-plus-data
-          mkdir -p build/course-plus-data/LessonData
-          cp data-source/LessonData/Parsed_*.json build/course-plus-data/LessonData/
-          cp data-source/{lessonData_index,college_id,lesson_conversion}.json build/course-plus-data/
+          bash data-source/.github/scripts/copy-published-data.sh data-source build/course-plus-data
           printf '%s\n' plus.myecnu.org > build/CNAME
           rsync -a --delete --exclude='/.git' build/ site/
       - name: Update gh-pages
