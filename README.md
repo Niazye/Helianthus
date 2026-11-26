@@ -7,8 +7,8 @@ ECNU 学期开课表索引与排课。
 1. **clone 本仓库**
 
     ```shell
-    git clone https://github.com/ECNU-minus/course-plus.git
-    cd course-plus
+    git clone https://github.com/ECNU-minus/Helianthus.git
+    cd Helianthus
     ```
 
 2. **环境配置**

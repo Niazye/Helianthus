@@ -157,7 +157,7 @@ function AppLayout({
               <div className='row'>
                 <div className='d-flex align-items-center col d-row'>
                   <p className='my-1 text-muted small'>
-                    <a href='https://github.com/ECNU-minus/course-plus'>
+                    <a href='https://github.com/ECNU-minus/Helianthus'>
                       本项目
                     </a>{' '}
                     由{' '}
@@ -182,7 +182,7 @@ function AppLayout({
               <div className='justify-content-end row'>
                 <div className='d-flex align-items-center my-2 p-0 col-auto d-row'>
                   <GitHubButton
-                    href='https://github.com/ECNU-minus/course-plus'
+                    href='https://github.com/ECNU-minus/Helianthus'
                     data-show-count
                     data-size='large'
                   >

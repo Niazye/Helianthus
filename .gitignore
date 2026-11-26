@@ -38,3 +38,4 @@ lesson_conversion.json
 /LessonData
 .claude/
 pnpm-lock.yaml
+node_modules
