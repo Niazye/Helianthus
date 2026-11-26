@@ -169,24 +169,43 @@ export function TimeLocation(props) {
   )
 }
 
-export function useLessonData(semester) {
-  return useSWR(['lessonData', semester], (_, sem) => {
-    const urlUnder = `/course-plus-data/LessonData/Parsed_${sem}_under.json`
-    const urlPost = `/course-plus-data/LessonData/Parsed_${sem}_post.json`
-    const urlOld = `/course-plus-data/LessonData/Parsed_${sem}.json`
+function ignoreMissingLessonFile(error) {
+  if (error.response?.status === 404) return null
+  throw error
+}
 
-    return Promise.all([
-      lessonFetcher(urlUnder).catch(() => null),
-      lessonFetcher(urlPost).catch(() => null),
-    ]).then(([dataUnder, dataPost]) => {
-      if (dataUnder === null && dataPost === null) {
-        return lessonFetcher(urlOld)
-      }
-      const merged = [...(dataUnder || []), ...(dataPost || [])]
-      return merged.map((lesson, idx) => {
-        lesson.row_id = idx
-        return lesson
-      })
+async function fetchSemesterDatasets(semester, ignoreLegacyError = false) {
+  const prefix = `/course-plus-data/LessonData/Parsed_${semester}`
+  const [under, post, minor] = await Promise.all([
+    lessonFetcher(`${prefix}_under.json`).catch(() => null),
+    lessonFetcher(`${prefix}_post.json`).catch(() => null),
+    lessonFetcher(`${prefix}_minor.json`).catch(ignoreMissingLessonFile),
+  ])
+
+  if (under === null && post === null) {
+    const legacy = await lessonFetcher(`${prefix}.json`).catch(
+      ignoreLegacyError ? () => null : ignoreMissingLessonFile
+    )
+    return [
+      [undefined, legacy],
+      ['minor', minor],
+    ]
+  }
+
+  return [
+    ['under', under],
+    ['post', post],
+    ['minor', minor],
+  ]
+}
+
+export function useLessonData(semester) {
+  return useSWR(['lessonData', semester], async (_, sem) => {
+    const datasets = await fetchSemesterDatasets(sem)
+    const merged = datasets.flatMap(([, data]) => data || [])
+    return merged.map((lesson, idx) => {
+      lesson.row_id = idx
+      return lesson
     })
   })
 }
@@ -373,43 +392,16 @@ export function useAllLessons() {
       const results = await Promise.all(
         index.map(async (item) => {
           const sem = `${item.year}_${item.semester}`
-          const [underData, postData] = await Promise.all([
-            lessonFetcher(
-              `/course-plus-data/LessonData/Parsed_${sem}_under.json`
-            ).catch(() => null),
-            lessonFetcher(
-              `/course-plus-data/LessonData/Parsed_${sem}_post.json`
-            ).catch(() => null),
-          ])
-
-          if (underData === null && postData === null) {
-            const oldData = await lessonFetcher(
-              `/course-plus-data/LessonData/Parsed_${sem}.json`
-            ).catch(() => null)
-            return (oldData || []).map((l) => ({
-              ...l,
+          const datasets = await fetchSemesterDatasets(sem, true)
+          return datasets.flatMap(([source, data]) =>
+            (data || []).map((lesson) => ({
+              ...lesson,
               _semester: sem,
               _year: item.year,
               _term: item.semester,
+              ...(source ? { _source: source } : {}),
             }))
-          }
-
-          return [
-            ...(underData || []).map((l) => ({
-              ...l,
-              _semester: sem,
-              _year: item.year,
-              _term: item.semester,
-              _source: 'under',
-            })),
-            ...(postData || []).map((l) => ({
-              ...l,
-              _semester: sem,
-              _year: item.year,
-              _term: item.semester,
-              _source: 'post',
-            })),
-          ]
+          )
         })
       )
       setData(results.flat())
